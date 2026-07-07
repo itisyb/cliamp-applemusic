@@ -182,7 +182,32 @@ type resource struct {
 		ReleaseDate      string   `json:"releaseDate"`
 		GenreNames       []string `json:"genreNames"`
 		TrackNumber      int      `json:"trackNumber"`
+		PlayParams       struct {
+			ID        string `json:"id"`
+			Kind      string `json:"kind"`
+			CatalogID string `json:"catalogId"`
+			IsLibrary bool   `json:"isLibrary"`
+		} `json:"playParams"`
 	} `json:"attributes"`
+}
+
+// catalogPlayParams returns the id/kind usable to play this item in a catalog
+// player like Cider, preferring the catalog id when the resource is a library
+// item (whose primary id is a non-playable library id such as "i.xxxx").
+func (r resource) catalogPlayParams() (id, kind string) {
+	pp := r.Attributes.PlayParams
+	kind = pp.Kind
+	if kind == "" {
+		kind = "song"
+	}
+	switch {
+	case pp.CatalogID != "":
+		return pp.CatalogID, kind
+	case pp.ID != "":
+		return pp.ID, kind
+	default:
+		return r.ID, kind
+	}
 }
 
 type pagedResponse struct {

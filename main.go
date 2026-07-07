@@ -13,6 +13,7 @@ import (
 	"github.com/bjarneo/cliamp/applog"
 	"github.com/bjarneo/cliamp/config"
 	"github.com/bjarneo/cliamp/external/applemusic"
+	"github.com/bjarneo/cliamp/external/cider"
 	"github.com/bjarneo/cliamp/external/emby"
 	"github.com/bjarneo/cliamp/external/jellyfin"
 	"github.com/bjarneo/cliamp/external/local"
@@ -113,13 +114,24 @@ func run(overrides config.Overrides, positional []string, daemon bool) error {
 		providers = append(providers, model.ProviderEntry{Key: "qobuz", Name: "Qobuz", Provider: qobuzProv})
 	}
 
+	var ciderCtl *cider.Controller
 	if amProv := applemusic.New(applemusic.Config{
 		MediaUserToken: cfg.AppleMusic.MediaUserToken,
 		DeveloperToken: cfg.AppleMusic.DeveloperToken,
 		Storefront:     cfg.AppleMusic.Storefront,
+		Playback:       cfg.AppleMusic.Playback,
 	}); cfg.AppleMusic.IsSet() && amProv != nil {
-		// Apple Music tracks resolve through yt-dlp search paths at play time.
-		if !player.YTDLPAvailable() {
+		if cfg.AppleMusic.UsesCider() {
+			// Route playback to a running Cider instance for real Apple Music
+			// audio; cliamp acts as a remote (see dispatch_engine.go).
+			ciderCtl = cider.New(cfg.Cider.BaseURL, cfg.Cider.APIToken)
+			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+			if err := ciderCtl.Ping(ctx); err != nil {
+				fmt.Fprintf(os.Stderr, "Apple Music (cider mode): cannot reach Cider on its RPC port — start Cider and enable external access. (%v)\n", err)
+			}
+			cancel()
+		} else if !player.YTDLPAvailable() {
+			// YouTube mode resolves tracks through yt-dlp at play time.
 			fmt.Fprintf(os.Stderr, "Apple Music requires yt-dlp for audio playback (%s)\n", player.YtdlpInstallHint())
 		}
 		providers = append(providers, model.ProviderEntry{Key: "applemusic", Name: "Apple Music", Provider: amProv})
@@ -307,7 +319,16 @@ func run(overrides config.Overrides, positional []string, daemon bool) error {
 		luaMgr.SetReservedKeys(model.ReservedKeys())
 	}
 
-	m := model.New(p, pl, providers, defaultProvider, localProv, themes, luaMgr, config.SaveFunc{})
+	// In Cider mode, wrap the local engine so cider: tracks route to Cider
+	// while everything else plays locally. The model is unaware of the split.
+	var engine player.Engine = p
+	if ciderCtl != nil {
+		de := newDispatchEngine(p, ciderCtl)
+		defer de.Close()
+		engine = de
+	}
+
+	m := model.New(engine, pl, providers, defaultProvider, localProv, themes, luaMgr, config.SaveFunc{})
 	m.SetVisVolumeLinked(cfg.VisVolumeLinked)
 
 	if luaMgr != nil {

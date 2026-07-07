@@ -132,11 +132,25 @@ type AppleMusicConfig struct {
 	MediaUserToken string // media-user-token cookie from music.apple.com (required)
 	DeveloperToken string // optional developer token override (skips web-player scraping)
 	Storefront     string // optional storefront override, e.g. "us" (skips discovery)
+	Playback       string // "youtube" (default) or "cider" (route audio to Cider)
 }
 
 // IsSet reports whether the Apple Music provider should be shown.
 func (a AppleMusicConfig) IsSet() bool {
 	return !a.Disabled && a.Enabled && a.MediaUserToken != ""
+}
+
+// UsesCider reports whether Apple Music playback should route to Cider.
+func (a AppleMusicConfig) UsesCider() bool {
+	return strings.EqualFold(a.Playback, "cider")
+}
+
+// CiderConfig holds settings for driving a running Cider instance when Apple
+// Music playback is set to "cider". Cider performs licensed FairPlay playback;
+// cliamp acts as a remote. See external/cider.
+type CiderConfig struct {
+	BaseURL  string // Cider RPC base URL (default http://localhost:10767)
+	APIToken string // apitoken from Cider → Settings → Connectivity
 }
 
 // YouTubeMusicConfig holds settings for the YouTube Music provider.
@@ -280,6 +294,7 @@ type Config struct {
 	Spotify          SpotifyConfig                // optional Spotify provider (requires Premium)
 	Qobuz            QobuzConfig                  // optional Qobuz provider (requires subscription)
 	AppleMusic       AppleMusicConfig             // optional Apple Music provider (requires subscription)
+	Cider            CiderConfig                  // Cider remote settings (used when AppleMusic.Playback = "cider")
 	YouTubeMusic     YouTubeMusicConfig           // optional YouTube Music provider
 	Plex             PlexConfig                   // optional Plex Media Server credentials
 	Jellyfin         JellyfinConfig               // optional Jellyfin server credentials
@@ -427,6 +442,15 @@ func Load() (Config, error) {
 				cfg.AppleMusic.DeveloperToken = parseString(val)
 			case "storefront":
 				cfg.AppleMusic.Storefront = parseString(val)
+			case "playback":
+				cfg.AppleMusic.Playback = parseString(val)
+			}
+		case "cider":
+			switch key {
+			case "base_url":
+				cfg.Cider.BaseURL = parseString(val)
+			case "api_token":
+				cfg.Cider.APIToken = parseString(val)
 			}
 		case "ytmusic":
 			switch key {

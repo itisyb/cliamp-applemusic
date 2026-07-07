@@ -5,23 +5,34 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/bjarneo/cliamp/external/cider"
 	"github.com/bjarneo/cliamp/playlist"
 )
 
 // librarySongsID is the pseudo-playlist exposing the user's full song library.
 const librarySongsID = "applemusic:library-songs"
 
+// PlaybackYouTube resolves tracks via yt-dlp/YouTube; PlaybackCider hands
+// playback to a running Cider instance for real Apple Music audio.
+const (
+	PlaybackYouTube = "youtube"
+	PlaybackCider   = "cider"
+)
+
 // Config carries the [applemusic] settings from config.toml.
 type Config struct {
 	MediaUserToken string // required: media-user-token cookie from music.apple.com
 	DeveloperToken string // optional: overrides web-player token scraping
 	Storefront     string // optional: overrides storefront discovery (e.g. "us")
+	Playback       string // PlaybackYouTube (default) or PlaybackCider
 }
 
-// Provider serves the user's Apple Music library. Tracks play through the
-// yt-dlp search pipeline (see package doc).
+// Provider serves the user's Apple Music library. Depending on the configured
+// playback mode, tracks resolve through the yt-dlp search pipeline
+// (PlaybackYouTube) or are handed to Cider (PlaybackCider); see package doc.
 type Provider struct {
-	c *client
+	c     *client
+	cider bool // true when playback routes to Cider
 
 	mu         sync.Mutex
 	playlists  []playlist.PlaylistInfo
@@ -35,6 +46,7 @@ func New(cfg Config) *Provider {
 	}
 	return &Provider{
 		c:          newClient(cfg.MediaUserToken, cfg.DeveloperToken, cfg.Storefront),
+		cider:      cfg.Playback == PlaybackCider,
 		trackCache: make(map[string][]playlist.Track),
 	}
 }
@@ -93,7 +105,7 @@ func (p *Provider) Tracks(playlistID string) ([]playlist.Track, error) {
 
 	tracks := make([]playlist.Track, 0, len(resources))
 	for _, r := range resources {
-		tracks = append(tracks, toTrack(r))
+		tracks = append(tracks, p.toTrack(r))
 	}
 
 	p.mu.Lock()
@@ -113,7 +125,7 @@ func (p *Provider) SearchTracks(ctx context.Context, query string, limit int) ([
 	}
 	tracks := make([]playlist.Track, 0, len(resources))
 	for _, r := range resources {
-		tracks = append(tracks, toTrack(r))
+		tracks = append(tracks, p.toTrack(r))
 	}
 	return tracks, nil
 }
@@ -127,18 +139,27 @@ func (p *Provider) Refresh() {
 	p.mu.Unlock()
 }
 
-// toTrack maps an Apple Music song resource to a cliamp track whose path is
-// a yt-dlp search expression resolved at playback time.
-func toTrack(r resource) playlist.Track {
+// toTrack maps an Apple Music song resource to a cliamp track. In Cider mode
+// the path is a cider: URI carrying the catalog playParams; otherwise it is a
+// yt-dlp search expression resolved at playback time.
+func (p *Provider) toTrack(r resource) playlist.Track {
 	a := r.Attributes
+	meta := map[string]string{"applemusic.id": r.ID}
+	path := searchPath(a.ArtistName, a.Name)
+	if p.cider {
+		id, kind := r.catalogPlayParams()
+		path = cider.TrackPath(id, kind)
+		meta["applemusic.catalog_id"] = id
+		meta["applemusic.kind"] = kind
+	}
 	t := playlist.Track{
-		Path:         searchPath(a.ArtistName, a.Name),
+		Path:         path,
 		Title:        a.Name,
 		Artist:       a.ArtistName,
 		Album:        a.AlbumName,
 		TrackNumber:  a.TrackNumber,
 		DurationSecs: a.DurationInMillis / 1000,
-		ProviderMeta: map[string]string{"applemusic.id": r.ID},
+		ProviderMeta: meta,
 	}
 	if len(a.GenreNames) > 0 {
 		t.Genre = a.GenreNames[0]
