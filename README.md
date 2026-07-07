@@ -1,3 +1,29 @@
+# cliamp-applemusic
+
+A fork of [bjarneo/cliamp](https://github.com/bjarneo/cliamp) that adds an
+**Apple Music** provider — browse your Apple Music library, playlists, and the
+full catalog from the terminal. See [docs/apple-music.md](docs/apple-music.md)
+for setup and [upstream issue #123](https://github.com/bjarneo/cliamp/issues/123)
+for background on why this lives in a fork.
+
+**How it works, honestly:** Apple Music's streams are FairPlay-DRM-protected
+and cannot be decoded outside Apple's own players — no DRM is touched here.
+The provider pulls your library, playlists, and search results from the Apple
+Music API (developer token scraped from the web player, your own
+`media-user-token` cookie for library access) and plays each track through
+cliamp's existing yt-dlp pipeline by resolving it on YouTube at play time
+(`ytsearch1:Artist - Title`). Metadata is Apple's; audio is YouTube's top
+match. Requires an active Apple Music subscription.
+
+All changes live in [`external/applemusic/`](external/applemusic/) plus small
+wiring in `main.go`, `config/config.go`, and `commands.go`, built following
+upstream's [provider development guide](docs/provider-development.md). Build
+with `go build .` and add an `[applemusic]` section to your config.
+
+Everything below is upstream cliamp's README.
+
+---
+
 A retro terminal music player inspired by Winamp. Play local files, streams, podcasts, YouTube, YouTube Music, SoundCloud, Bilibili, Spotify, NetEase Cloud Music, Xiaoyuzhou (小宇宙), Navidrome, Plex, and Jellyfin with a spectrum visualizer, parametric EQ, and playlist management.
 
 **[cliamp.stream](https://cliamp.stream)**
