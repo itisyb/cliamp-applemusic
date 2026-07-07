@@ -12,6 +12,7 @@ import (
 
 	"github.com/bjarneo/cliamp/applog"
 	"github.com/bjarneo/cliamp/config"
+	"github.com/bjarneo/cliamp/external/applemusic"
 	"github.com/bjarneo/cliamp/external/emby"
 	"github.com/bjarneo/cliamp/external/jellyfin"
 	"github.com/bjarneo/cliamp/external/local"
@@ -110,6 +111,18 @@ func run(overrides config.Overrides, positional []string, daemon bool) error {
 	if cfg.Qobuz.IsSet() {
 		qobuzProv = qobuz.New(cfg.Qobuz.Quality)
 		providers = append(providers, model.ProviderEntry{Key: "qobuz", Name: "Qobuz", Provider: qobuzProv})
+	}
+
+	if amProv := applemusic.New(applemusic.Config{
+		MediaUserToken: cfg.AppleMusic.MediaUserToken,
+		DeveloperToken: cfg.AppleMusic.DeveloperToken,
+		Storefront:     cfg.AppleMusic.Storefront,
+	}); cfg.AppleMusic.IsSet() && amProv != nil {
+		// Apple Music tracks resolve through yt-dlp search paths at play time.
+		if !player.YTDLPAvailable() {
+			fmt.Fprintf(os.Stderr, "Apple Music requires yt-dlp for audio playback (%s)\n", player.YtdlpInstallHint())
+		}
+		providers = append(providers, model.ProviderEntry{Key: "applemusic", Name: "Apple Music", Provider: amProv})
 	}
 
 	if scProv := soundcloud.NewFromConfig(soundcloud.Config{

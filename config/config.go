@@ -121,6 +121,24 @@ func (q QobuzConfig) IsSet() bool {
 	return !q.Disabled && q.Enabled
 }
 
+// AppleMusicConfig holds settings for the Apple Music provider. Requires an
+// Apple Music subscription. The developer token is scraped automatically from
+// the Apple Music web player (same pattern as Qobuz); the user supplies their
+// media-user-token cookie from a signed-in music.apple.com session. Playback
+// resolves through the yt-dlp search pipeline (see external/applemusic docs).
+type AppleMusicConfig struct {
+	Disabled       bool   // true only when user explicitly sets enabled = false
+	Enabled        bool   // true when [applemusic] section exists
+	MediaUserToken string // media-user-token cookie from music.apple.com (required)
+	DeveloperToken string // optional developer token override (skips web-player scraping)
+	Storefront     string // optional storefront override, e.g. "us" (skips discovery)
+}
+
+// IsSet reports whether the Apple Music provider should be shown.
+func (a AppleMusicConfig) IsSet() bool {
+	return !a.Disabled && a.Enabled && a.MediaUserToken != ""
+}
+
 // YouTubeMusicConfig holds settings for the YouTube Music provider.
 // If no client_id/client_secret are set, built-in fallback credentials are
 // used automatically (same pattern as Spotify).
@@ -261,6 +279,7 @@ type Config struct {
 	Navidrome        NavidromeConfig              // optional Navidrome/Subsonic server credentials
 	Spotify          SpotifyConfig                // optional Spotify provider (requires Premium)
 	Qobuz            QobuzConfig                  // optional Qobuz provider (requires subscription)
+	AppleMusic       AppleMusicConfig             // optional Apple Music provider (requires subscription)
 	YouTubeMusic     YouTubeMusicConfig           // optional YouTube Music provider
 	Plex             PlexConfig                   // optional Plex Media Server credentials
 	Jellyfin         JellyfinConfig               // optional Jellyfin server credentials
@@ -336,6 +355,9 @@ func Load() (Config, error) {
 				cfg.Spotify.Enabled = true
 			case "qobuz":
 				cfg.Qobuz.Enabled = true
+			case "applemusic", "apple-music", "apple_music":
+				cfg.AppleMusic.Enabled = true
+				section = "applemusic" // normalize for key parsing below
 			}
 			// Initialize plugin sub-maps for [plugins] and [plugins.*] sections.
 			if section == "plugins" || strings.HasPrefix(section, "plugins.") {
@@ -394,6 +416,17 @@ func Load() (Config, error) {
 				if v, err := strconv.Atoi(val); err == nil {
 					cfg.Qobuz.Quality = v
 				}
+			}
+		case "applemusic":
+			switch key {
+			case "enabled":
+				cfg.AppleMusic.Disabled = strings.ToLower(val) == "false"
+			case "media_user_token":
+				cfg.AppleMusic.MediaUserToken = parseString(val)
+			case "developer_token":
+				cfg.AppleMusic.DeveloperToken = parseString(val)
+			case "storefront":
+				cfg.AppleMusic.Storefront = parseString(val)
 			}
 		case "ytmusic":
 			switch key {
